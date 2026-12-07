@@ -1,6 +1,9 @@
 import type { IBrokerDataPort } from "@/core/ports/broker-data.port";
+import type { IFundamentalDataPort } from "@/core/ports/fundamental-data.port";
 import type { IMarketDataPort } from "@/core/ports/market-data.port";
+import type { StockHistoricalSignalAttribution } from "@/core/types/backtest";
 import type { BrokerFlowAnalysis, BrokerPeriod } from "@/core/types/broker";
+import type { FundamentalAnalysis } from "@/core/types/fundamental";
 import {
   HORIZON_PRESETS,
   type Candle,
@@ -29,10 +32,12 @@ import { detectDivergences } from "@/core/engines/divergence";
 import { analyzeElliottWave } from "@/core/engines/elliott-wave";
 import { analyzeFrequency } from "@/core/engines/frequency";
 import { analyzeFairValueGaps } from "@/core/engines/fvg";
+import { analyzeFundamentals } from "@/core/engines/fundamental";
 import { analyzeHarmonicPatterns } from "@/core/engines/harmonic";
 import { computeAllIndicators } from "@/core/engines/indicators";
 import { analyzeMarketPhase } from "@/core/engines/market-phase";
 import { computeRrgEntityLine } from "@/core/engines/rrg";
+import { backtestHistoricalSignals } from "@/core/engines/signal-backtest";
 import { analyzeVpvr } from "@/core/engines/vpvr";
 
 export interface StockCompleteAnalysisDTO {
@@ -67,6 +72,8 @@ export interface StockCompleteAnalysisDTO {
   readonly harmonic: HarmonicAnalysis;
   readonly frequency: FrequencyAnalysis;
   readonly vpvr: VpvrAnalysis;
+  readonly fundamentals: FundamentalAnalysis;
+  readonly signalAttribution: StockHistoricalSignalAttribution;
   readonly stockRrg: RrgEntityLine | null;
   readonly brokerFlow: BrokerFlowAnalysis;
 }
@@ -74,7 +81,8 @@ export interface StockCompleteAnalysisDTO {
 export class AnalyzeStockUseCase {
   constructor(
     private readonly marketPort: IMarketDataPort,
-    private readonly brokerPort: IBrokerDataPort
+    private readonly brokerPort: IBrokerDataPort,
+    private readonly fundamentalPort: IFundamentalDataPort
   ) {}
 
   async execute(params: {
@@ -196,6 +204,26 @@ export class AnalyzeStockUseCase {
     const changePercent =
       prev.close > 0 ? Number(((rawChange / prev.close) * 100).toFixed(2)) : 0;
 
+    const rawFundamentals = await this.fundamentalPort.getFundamentalSnapshot(
+      profile,
+      last.close
+    );
+    const fundamentals = analyzeFundamentals(
+      profile,
+      last.close,
+      rawFundamentals
+    );
+
+    const signalAttribution = backtestHistoricalSignals({
+      ticker: profile.ticker,
+      candles,
+      aligned: alignedIndicators,
+      horizon: horizonKey,
+      brokerActivities: brokerRaw.activities,
+      brokers: this.brokerPort.listBrokers(profile.region),
+      lotSize: profile.lotSize,
+    });
+
     const confluence = computeConfluenceVerdict({
       close: last.close,
       marketPhase,
@@ -204,6 +232,8 @@ export class AnalyzeStockUseCase {
       fvg,
       harmonic,
       frequency,
+      fundamentals,
+      signalAttribution,
       brokerFlow,
     });
 
@@ -239,6 +269,8 @@ export class AnalyzeStockUseCase {
       harmonic,
       frequency,
       vpvr,
+      fundamentals,
+      signalAttribution,
       stockRrg,
       brokerFlow,
     };

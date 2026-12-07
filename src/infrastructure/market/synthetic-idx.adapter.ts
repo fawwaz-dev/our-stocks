@@ -6,7 +6,11 @@ import type {
   TimeRange,
 } from "@/core/types/market";
 import { calibrateIdxDailyFrequency } from "./frequency-calibrator";
-import { resolveGlobalStockProfile, roundToIdxTick } from "./idx-directory";
+import {
+  IDX_BASE_PRICE_HINTS,
+  resolveGlobalStockProfile,
+  roundToIdxTick,
+} from "./idx-directory";
 import { US_BASE_PRICE_HINTS } from "./us-directory";
 
 function hashSeed(input: string): number {
@@ -28,36 +32,6 @@ function createPrng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
-const IDX_BASE_PRICE_HINTS: Record<string, number> = {
-  IHSG: 7280,
-  BBCA: 9650,
-  BBRI: 4380,
-  BMRI: 6150,
-  BBNI: 4720,
-  TLKM: 2780,
-  ASII: 4950,
-  AMMN: 8800,
-  BREN: 7400,
-  ADRO: 2560,
-  ANTM: 1620,
-  GOTO: 76,
-  BRIS: 2850,
-  PGAS: 1580,
-  ICBP: 11400,
-  MDKA: 2150,
-  PGEO: 1120,
-  PTBA: 2740,
-  MEDC: 1290,
-  INCO: 3780,
-  ISAT: 2360,
-  CPIN: 4820,
-  MAPI: 1460,
-  ACES: 815,
-  KLBF: 1410,
-  CTRA: 1140,
-  UNTR: 26500,
-};
 
 function rangeToTradingDays(range: TimeRange): number {
   switch (range) {

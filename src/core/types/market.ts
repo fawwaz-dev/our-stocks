@@ -14,6 +14,8 @@ export type ListingBoard =
   | "NASDAQ"
   | "NYSE";
 
+export type LiquidityTier = "TIER_1_INSTITUTIONAL" | "TIER_2_MIDCAP";
+
 export interface StockProfile {
   readonly ticker: string;
   readonly name: string;
@@ -27,6 +29,8 @@ export interface StockProfile {
   readonly indices: readonly string[];
   /** Ukuran 1 satuan volume standar (BEI: 1 Lot = 100 lembar; US: 1 Share = 1 lembar) */
   readonly lotSize: number;
+  /** Klasifikasi likuiditas untuk Liquidity Gate pada Screener */
+  readonly liquidityTier?: LiquidityTier;
 }
 
 export interface Candle {

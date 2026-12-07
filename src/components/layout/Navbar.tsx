@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Compass, Globe2, Home, Layers, LineChart, Radar, Search } from "lucide-react";
 import { useAppContext } from "@/components/providers/AppContext";
 import type { InvestmentHorizon, MarketRegion } from "@/core/types/market";
+import { IDX_SCREENER_UNIVERSE } from "@/infrastructure/market/idx-directory";
+import { US_SCREENER_UNIVERSE } from "@/infrastructure/market/us-directory";
 
 const HORIZON_OPTIONS: readonly {
   readonly id: InvestmentHorizon;
@@ -29,6 +31,20 @@ export function Navbar() {
     defaultTickerForRegion,
   } = useAppContext();
   const [query, setQuery] = useState("");
+
+  const suggestions = useMemo(() => {
+    const q = query.trim().toUpperCase();
+    if (q.length < 1) return [];
+    const primary = region === "US" ? US_SCREENER_UNIVERSE : IDX_SCREENER_UNIVERSE;
+    const secondary = region === "US" ? IDX_SCREENER_UNIVERSE : US_SCREENER_UNIVERSE;
+    const all = [...primary, ...secondary];
+    return all
+      .filter(
+        (s) =>
+          s.ticker.includes(q) || s.name.toUpperCase().includes(q)
+      )
+      .slice(0, 7);
+  }, [query, region]);
 
   const navItems = [
     {
@@ -183,6 +199,44 @@ export function Navbar() {
             >
               Cari
             </button>
+
+            {suggestions.length > 0 && (
+              <div className="absolute left-0 top-full z-50 mt-1.5 w-72 overflow-hidden rounded-xl border border-white/[0.1] bg-[#0c111d] shadow-2xl">
+                {suggestions.map((item) => (
+                  <button
+                    key={`${item.region}-${item.ticker}`}
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      router.push(`/stocks/${item.ticker}?region=${item.region}`);
+                    }}
+                    className="flex w-full items-center justify-between px-3 py-2 text-left text-xs transition hover:bg-white/[0.06]"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-num font-bold text-white">
+                          {item.ticker}
+                        </span>
+                        <span className="rounded bg-white/[0.06] px-1 py-0.2 text-[9px] font-bold text-slate-400">
+                          {item.region}
+                        </span>
+                        {item.isSyariah && (
+                          <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-400">
+                            {item.region === "US" ? "HALAL" : "SYARIAH"}
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate text-[11px] text-slate-500">
+                        {item.name}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[10px] text-slate-500">
+                      {item.sector}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </form>
 
           <div

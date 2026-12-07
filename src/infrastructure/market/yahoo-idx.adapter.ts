@@ -9,9 +9,13 @@ import {
   type TimeRange,
 } from "@/core/types/market";
 import { calibrateIdxDailyFrequency } from "./frequency-calibrator";
-import { IDX_POPULAR_STOCKS, resolveGlobalStockProfile } from "./idx-directory";
+import {
+  IDX_POPULAR_STOCKS,
+  IDX_SCREENER_UNIVERSE,
+  resolveGlobalStockProfile,
+} from "./idx-directory";
 import { buildSyntheticIdxDataset } from "./synthetic-idx.adapter";
-import { US_POPULAR_STOCKS } from "./us-directory";
+import { US_POPULAR_STOCKS, US_SCREENER_UNIVERSE } from "./us-directory";
 
 interface CacheEntry {
   readonly expiresAt: number;
@@ -103,6 +107,10 @@ export class YahooIdxMarketAdapter implements IMarketDataPort {
     return region === "US" ? US_POPULAR_STOCKS : IDX_POPULAR_STOCKS;
   }
 
+  async listScreenerStocks(region: MarketRegion = "IDX"): Promise<readonly StockProfile[]> {
+    return region === "US" ? US_SCREENER_UNIVERSE : IDX_SCREENER_UNIVERSE;
+  }
+
   getBenchmarkSymbol(region: MarketRegion): string {
     return region === "US" ? "SPX" : "IHSG";
   }
@@ -148,7 +156,8 @@ export class YahooIdxMarketAdapter implements IMarketDataPort {
     ticker: string,
     range: TimeRange,
     preferredRegion: MarketRegion = "IDX",
-    interval: CandleInterval = "1D"
+    interval: CandleInterval = "1D",
+    options?: { readonly preferCacheOrFast?: boolean }
   ): Promise<MarketDataset> {
     const profile = resolveGlobalStockProfile(ticker, preferredRegion);
     const cacheKey = `${profile.region}:${profile.ticker}:${range}:${interval}`;
@@ -156,6 +165,17 @@ export class YahooIdxMarketAdapter implements IMarketDataPort {
 
     if (cached && cached.expiresAt > Date.now()) {
       return cached.dataset;
+    }
+
+    // Mode cepat untuk cold-start Screener ratusan saham: gunakan model terkalibrasi instan tanpa memicu rate-limit HTTP 429,
+    // sementara worker batch progresif mengisi cache Yahoo Finance secara bertahap di belakang layar!
+    if (options?.preferCacheOrFast) {
+      return buildSyntheticIdxDataset(
+        profile.ticker,
+        range,
+        profile.region,
+        interval
+      );
     }
 
     try {

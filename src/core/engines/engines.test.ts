@@ -7,6 +7,7 @@ import { detectDivergences } from "./divergence";
 import { analyzeElliottWave } from "./elliott-wave";
 import { analyzeFrequency } from "./frequency";
 import { analyzeFairValueGaps } from "./fvg";
+import { analyzeFundamentals, computePiotroskiFScore } from "./fundamental";
 import { analyzeHarmonicPatterns } from "./harmonic";
 import { computeAllIndicators } from "./indicators";
 import { analyzeMarketPhase } from "./market-phase";
@@ -15,11 +16,17 @@ import {
   computeRrgEntityLine,
   summarizeRrgConclusion,
 } from "./rrg";
+import { backtestHistoricalSignals } from "./signal-backtest";
 import { analyzeVpvr } from "./vpvr";
 import { IDX_BROKERS } from "@/infrastructure/broker/idx-broker-directory";
 import { US_INSTITUTIONAL_DESKS } from "@/infrastructure/broker/us-desk-directory";
-import { resolveGlobalStockProfile } from "@/infrastructure/market/idx-directory";
+import { CalibratedFundamentalAdapter } from "@/infrastructure/fundamental/yahoo-fundamental.adapter";
+import {
+  IDX_SCREENER_UNIVERSE,
+  resolveGlobalStockProfile,
+} from "@/infrastructure/market/idx-directory";
 import { buildSyntheticIdxDataset } from "@/infrastructure/market/synthetic-idx.adapter";
+import { US_SCREENER_UNIVERSE } from "@/infrastructure/market/us-directory";
 
 function makeDate(dayIndex: number): string {
   const d = new Date("2026-01-01T00:00:00Z");
@@ -705,5 +712,115 @@ describe("Pure Domain Quant & Broker Engines (Low Coupling, High Cohesion)", () 
     expect(
       fakeWickSignals.filter((s) => s.type === "REGULAR_BULLISH").length
     ).toBe(0);
+  });
+
+  it("memvalidasi mesin Fundamental & Valuasi Institusional (DCF, Gordon ROE-PBV, Piotroski F-Score, Altman Z'') dan universe 200+ emiten", async () => {
+    // 1. Universe Screener wajib mencakup > 110 emiten IDX dan >= 85 emiten US (> 200 total!)
+    expect(IDX_SCREENER_UNIVERSE.length).toBeGreaterThanOrEqual(110);
+    expect(US_SCREENER_UNIVERSE.length).toBeGreaterThanOrEqual(85);
+    expect(
+      IDX_SCREENER_UNIVERSE.length + US_SCREENER_UNIVERSE.length
+    ).toBeGreaterThanOrEqual(200);
+
+    const fundAdapter = new CalibratedFundamentalAdapter();
+
+    // 2. Uji Valuasi Bank (Gordon ROE-PBV Model) pada BBRI vs Deep Value Energi pada ADRO vs US Compounder pada MSFT
+    const bbriProf = resolveGlobalStockProfile("BBRI", "IDX");
+    const bbriRaw = await fundAdapter.getFundamentalSnapshot(bbriProf, 4380);
+    const bbriFund = analyzeFundamentals(bbriProf, 4380, bbriRaw);
+    expect(bbriFund.valuationMethod).toBe("GORDON_ROE_PBV_BANK");
+    expect(bbriFund.fairValue).toBeGreaterThan(2000);
+    expect(bbriFund.piotroski.totalScore).toBeGreaterThanOrEqual(0);
+    expect(bbriFund.piotroski.totalScore).toBeLessThanOrEqual(9);
+
+    const adroProf = resolveGlobalStockProfile("ADRO", "IDX");
+    const adroRaw = await fundAdapter.getFundamentalSnapshot(adroProf, 2560);
+    const adroFund = analyzeFundamentals(adroProf, 2560, adroRaw);
+    expect(adroFund.valuationMethod).toBe("BLENDED_DCF_GRAHAM_MULTIPLES");
+    expect(adroFund.peTtm).toBeGreaterThan(0);
+    expect(adroFund.peTtm).toBeLessThan(10);
+    expect(adroFund.marginOfSafetyPct).toBeGreaterThan(10); // Deep value cashcow!
+
+    const msftProf = resolveGlobalStockProfile("MSFT", "US");
+    const msftRaw = await fundAdapter.getFundamentalSnapshot(msftProf, 428.2);
+    const msftFund = analyzeFundamentals(msftProf, 428.2, msftRaw);
+    expect(msftFund.factors.qualityScore).toBeGreaterThanOrEqual(75);
+    expect(msftFund.altmanZone).toBe("SAFE");
+
+    // 3. Pastikan saham pra-laba (EPS negatif mis. GOTO) tetap aman bebas NaN/negatif pada Fair Value
+    const gotoProf = resolveGlobalStockProfile("GOTO", "IDX");
+    const gotoRaw = await fundAdapter.getFundamentalSnapshot(gotoProf, 76);
+    const gotoFund = analyzeFundamentals(gotoProf, 76, gotoRaw);
+    expect(Number.isFinite(gotoFund.fairValue)).toBe(true);
+    expect(gotoFund.fairValue).toBeGreaterThan(0);
+
+    const fCheck = computePiotroskiFScore(msftRaw);
+    expect(fCheck.details).toHaveLength(9);
+  });
+
+  it("membuktikan secara kausal indikator pemicu kenaikan historis per saham tanpa look-ahead bias", () => {
+    // Bangun saham sintetis 120 bar di mana setiap kali terjadi Volume Breakout (>2x MA20),
+    // harga reli konsisten +8% selama 7 bar ke depan, sedangkan hari biasa cenderung datar/turun tipis.
+    const breakoutBars = new Set([28, 46, 64, 82, 100, 118]);
+    const candles: Candle[] = [];
+    let p = 1000;
+
+    for (let i = 0; i < 120; i++) {
+      // Apakah berada dalam 7 bar pasca salah satu breakout?
+      let inPostBreakoutRally = false;
+      for (const bIdx of breakoutBars) {
+        if (i > bIdx && i <= bIdx + 7) {
+          inPostBreakoutRally = true;
+          break;
+        }
+      }
+
+      const isBreakoutTrigger = breakoutBars.has(i);
+      const open = p;
+      const close = isBreakoutTrigger
+        ? Math.round(p * 1.028)
+        : inPostBreakoutRally
+          ? Math.round(p * 1.012)
+          : Math.round(p * 0.997);
+
+      candles.push({
+        time: makeDate(i),
+        open,
+        high: Math.max(open, close) + 6,
+        low: Math.min(open, close) - 4,
+        close,
+        volume: isBreakoutTrigger ? 45_000_000 : 10_000_000,
+        frequency: isBreakoutTrigger ? 4500 : 1200,
+      });
+      p = close;
+    }
+
+    const aligned = computeAllIndicators(candles);
+    const attribution = backtestHistoricalSignals({
+      ticker: "TEST",
+      candles,
+      aligned,
+      horizon: "SHORT_SWING",
+    });
+
+    expect(attribution.evaluatedBarsCount).toBeGreaterThan(60);
+    expect(attribution.rankedSignals.length).toBeGreaterThan(0);
+
+    const volBreakoutStat = attribution.rankedSignals.find(
+      (s) => s.id === "VOLUME_BREAKOUT_MA20"
+    );
+    expect(volBreakoutStat).toBeDefined();
+    expect(volBreakoutStat?.sampleCount).toBeGreaterThanOrEqual(4);
+    expect(volBreakoutStat?.winRatePct).toBe(100);
+    expect(volBreakoutStat?.alphaVsBaselinePct).toBeGreaterThan(2);
+    expect(volBreakoutStat?.isActiveNow).toBe(true); // Bar 118 berada di 3 bar terakhir!
+
+    // Verifikasi akurasi matematis setiap sampel terealisasi
+    for (const smp of volBreakoutStat?.recentSamples ?? []) {
+      const expectedRet = Number(
+        (((smp.exitPrice - smp.entryPrice) / smp.entryPrice) * 100).toFixed(2)
+      );
+      expect(smp.forwardReturnPct).toBe(expectedRet);
+    }
   });
 });

@@ -12,8 +12,10 @@ import {
   type MarketRegion,
   type TimeRange,
 } from "@/core/types/market";
+import { HistoricalSignalEdgePanel } from "@/features/backtest-panel/HistoricalSignalEdgePanel";
 import { BrokerFlowPanel } from "@/features/broker-panel/BrokerFlowPanel";
 import { StockTechnicalChart } from "@/features/chart/StockTechnicalChart";
+import { FundamentalAnalysisPanel } from "@/features/fundamental-panel/FundamentalAnalysisPanel";
 import { StockHeroVerdict } from "@/features/hero/StockHeroVerdict";
 import { TechnicalAnalysisPanel } from "@/features/technical-panel/TechnicalAnalysisPanel";
 
@@ -181,6 +183,20 @@ function StockDetailContent({ ticker }: { readonly ticker: string }) {
           vpvr={analysis.vpvr}
         />
       </div>
+
+      <HistoricalSignalEdgePanel
+        ticker={profile.ticker}
+        currency={profile.currency}
+        interval={analysis.interval}
+        attribution={analysis.signalAttribution}
+      />
+
+      <FundamentalAnalysisPanel
+        ticker={profile.ticker}
+        currentPrice={analysis.quote.close}
+        currency={profile.currency}
+        fundamentals={analysis.fundamentals}
+      />
 
       <BrokerFlowPanel
         ticker={profile.ticker}

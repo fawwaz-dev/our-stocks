@@ -1,4 +1,6 @@
+import type { StockHistoricalSignalAttribution } from "@/core/types/backtest";
 import type { BrokerFlowAnalysis } from "@/core/types/broker";
+import type { FundamentalAnalysis } from "@/core/types/fundamental";
 import type {
   ConfluenceBias,
   ConfluenceVerdict,
@@ -11,8 +13,8 @@ import type {
 } from "@/core/types/technical";
 
 /**
- * Mesin Sintesis Konfluensi (Executive Decision Summary):
- * Menggabungkan Market Phase + Elliott Wave + Divergence + FVG + Harmonic + Frequency + Bandar Flow
+ * Mesin Sintesis Konfluensi 4-Pilar (Executive Decision Summary):
+ * Menggabungkan Market Phase + Struktur Teknikal + Bandar/Institutional Flow + Fundamental & Valuasi
  * menjadi 1 titik fokus utama (Focal Point) yang memandu perhatian pengguna.
  */
 export function computeConfluenceVerdict(params: {
@@ -23,6 +25,8 @@ export function computeConfluenceVerdict(params: {
   readonly fvg?: FvgAnalysis;
   readonly harmonic?: HarmonicAnalysis;
   readonly frequency?: FrequencyAnalysis;
+  readonly fundamentals?: FundamentalAnalysis;
+  readonly signalAttribution?: StockHistoricalSignalAttribution;
   readonly brokerFlow: BrokerFlowAnalysis;
 }): ConfluenceVerdict {
   const {
@@ -33,6 +37,8 @@ export function computeConfluenceVerdict(params: {
     fvg,
     harmonic,
     frequency,
+    fundamentals,
+    signalAttribution,
     brokerFlow,
   } = params;
 
@@ -191,7 +197,46 @@ export function computeConfluenceVerdict(params: {
     });
   }
 
-  // 5. Kontribusi Mikrostruktur Frekuensi & Lot/Tx
+  // 5. Kontribusi Fundamental, Valuasi & Piotroski F-Score (-8 s/d +10)
+  if (fundamentals) {
+    const fComp = fundamentals.factors.compositeScore;
+    const mos = fundamentals.marginOfSafetyPct;
+    const fScore = fundamentals.piotroski.totalScore;
+    let fundTone: "POSITIVE" | "NEUTRAL" | "NEGATIVE" = "NEUTRAL";
+
+    if (fComp >= 68 && fScore >= 6) {
+      score = Math.min(96, score + (mos >= 10 ? 9 : 6));
+      fundTone = "POSITIVE";
+    } else if (fComp <= 42 || fScore <= 3) {
+      score = Math.max(8, score - 7);
+      fundTone = "NEGATIVE";
+    }
+
+    const mosShort = mos >= 0 ? `MoS +${mos}%` : `Prem ${Math.abs(mos)}%`;
+    pillars.push({
+      name: "Fundamental",
+      value: `${mosShort} • F-${fScore}/9`,
+      tone: fundTone,
+    });
+  }
+
+  // 5B. Bukti Empiris Historis (Apabila sinyal yang terbukti menang di saham ini sedang aktif sekarang!)
+  if (
+    signalAttribution &&
+    signalAttribution.activeProvenSignals.length > 0
+  ) {
+    const topActive = signalAttribution.activeProvenSignals[0];
+    if (topActive.winRatePct >= 60 && topActive.sampleCount >= 3) {
+      score = Math.min(96, score + 6);
+      pillars.push({
+        name: "Bukti Historis",
+        value: `Proven WR ${topActive.winRatePct}% (${topActive.sampleCount}x)`,
+        tone: "POSITIVE",
+      });
+    }
+  }
+
+  // 6. Kontribusi Mikrostruktur Frekuensi & Lot/Tx
   if (frequency) {
     if (frequency.footprint === "BANDAR_SPLIT_SPIKE") {
       score = Math.min(96, score + 5);
