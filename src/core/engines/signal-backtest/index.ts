@@ -91,8 +91,15 @@ export function backtestHistoricalSignals(params: {
   const volumes = candles.map((c) => c.volume);
   const ema21 = computeEMAAligned(closes, 21);
   const volSma20 = computeSMAAligned(volumes, 20);
-  const { sma20Aligned, sma50Aligned, rsi14Aligned, atr14Aligned, macdHistAligned } =
-    aligned;
+  const {
+    sma20Aligned,
+    sma50Aligned,
+    rsi14Aligned,
+    stochRsiKAligned,
+    stochRsiDAligned,
+    atr14Aligned,
+    macdHistAligned,
+  } = aligned;
 
   // =========================================================================
   // 1. TOLOK UKUR ACAK (UNCONDITIONAL BASELINE) PADA SAHAM INI
@@ -286,6 +293,30 @@ export function backtestHistoricalSignals(params: {
           recentMin <= 40 &&
           rCurr >= rPrev + 1.8 &&
           rCurr <= 52 &&
+          candles[t].close >= candles[t].open
+        );
+      },
+    },
+    {
+      id: "STOCH_RSI_BULL_CROSS",
+      label: "StochRSI Bullish Cross (Zona ≤ 25)",
+      category: "MOMENTUM",
+      ruleSummary:
+        "Garis cepat StochRSI %K memotong ke atas garis sinyal %D dari area jenuh jual Chande-Kroll (≤ 25) disertai candle hijau.",
+      testAtBar: (t) => {
+        if (t < 1) return false;
+        const kCurr = stochRsiKAligned[t];
+        const dCurr = stochRsiDAligned[t];
+        const kPrev = stochRsiKAligned[t - 1];
+        const dPrev = stochRsiDAligned[t - 1];
+        if (kCurr === null || dCurr === null || kPrev === null || dPrev === null) {
+          return false;
+        }
+        return (
+          kPrev <= dPrev + 0.5 &&
+          kCurr > dCurr &&
+          Math.min(kPrev, kCurr) <= 25 &&
+          kCurr <= 45 &&
           candles[t].close >= candles[t].open
         );
       },

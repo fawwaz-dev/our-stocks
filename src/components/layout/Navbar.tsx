@@ -3,7 +3,16 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Compass, Globe2, Home, Layers, LineChart, Radar, Search } from "lucide-react";
+import {
+  Compass,
+  Crosshair,
+  Globe2,
+  Home,
+  Layers,
+  LineChart,
+  Radar,
+  Search,
+} from "lucide-react";
 import { useAppContext } from "@/components/providers/AppContext";
 import type { InvestmentHorizon, MarketRegion } from "@/core/types/market";
 import { IDX_SCREENER_UNIVERSE } from "@/infrastructure/market/idx-directory";
@@ -52,6 +61,12 @@ export function Navbar() {
       href: "/",
       active: pathname === "/",
       icon: Home,
+    },
+    {
+      label: "Trading Ideas",
+      href: "/ideas",
+      active: pathname.startsWith("/ideas"),
+      icon: Crosshair,
     },
     {
       label: "Analisa Saham",

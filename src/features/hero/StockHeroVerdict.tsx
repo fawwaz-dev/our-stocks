@@ -41,17 +41,19 @@ function quadrantTone(q: RrgQuadrant): SemanticTone {
 }
 
 export function StockHeroVerdict({ analysis, onOpenRrg }: StockHeroVerdictProps) {
-  const { profile, quote, confluence, horizon, stockRrg, benchmarkSymbol } = analysis;
+  const {
+    profile,
+    quote,
+    confluence,
+    horizon,
+    stockRrg,
+    benchmarkSymbol,
+    tradingIdea,
+  } = analysis;
   const { currency, region } = profile;
   const isUp = quote.change >= 0;
   const verdictTone = biasTone(confluence.bias);
   const unit = volumeUnitShort(region);
-
-  const risk = quote.close - confluence.invalidationStop;
-  const reward =
-    confluence.primaryTarget !== null ? confluence.primaryTarget - quote.close : 0;
-  const rrRatio =
-    risk > 0 && reward > 0 ? Number((reward / risk).toFixed(1)) : null;
 
   return (
     <section className="grid-golden items-stretch">
@@ -193,37 +195,56 @@ export function StockHeroVerdict({ analysis, onOpenRrg }: StockHeroVerdictProps)
           </div>
         </div>
 
-        <div className="mt-[16px] grid grid-cols-4 gap-2 border-t border-white/[0.06] pt-[13px]">
-          <div>
-            <div className="text-label">Support</div>
-            <div className="font-num mt-0.5 text-xs font-bold text-slate-200">
-              {formatPlainPrice(confluence.supportZone, currency)}
-            </div>
+        {/* Rencana Trading Eksekusi (Entry, Stop Loss, TP1, TP2 & Risk:Reward) */}
+        <div className="mt-[16px] border-t border-white/[0.06] pt-[12px]">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-semibold text-sky-300">
+              {tradingIdea.setupLabel}
+            </span>
+            <span className="font-num text-slate-400">
+              R:R{" "}
+              <strong className="text-emerald-400">
+                1 : {tradingIdea.rrTp1}
+              </strong>{" "}
+              (TP1) •{" "}
+              <strong className="text-teal-300">
+                1 : {tradingIdea.rrTp2}
+              </strong>{" "}
+              (TP2)
+            </span>
           </div>
-          <div>
-            <div className="text-label">Target</div>
-            <div className="font-num mt-0.5 text-xs font-bold text-emerald-400">
-              {confluence.primaryTarget !== null
-                ? formatPlainPrice(confluence.primaryTarget, currency)
-                : "—"}
+
+          <div className="grid grid-cols-4 gap-2">
+            <div>
+              <div className="text-label">Area Entry</div>
+              <div className="font-num mt-0.5 text-xs font-bold text-white">
+                {formatPlainPrice(tradingIdea.entryLow, currency)}–
+                {formatPlainPrice(tradingIdea.entryHigh, currency)}
+              </div>
             </div>
-          </div>
-          <div>
-            <div className="text-label">Invalidasi</div>
-            <div className="font-num mt-0.5 text-xs font-bold text-rose-400">
-              {formatPlainPrice(confluence.invalidationStop, currency)}
+            <div>
+              <div className="text-label text-rose-300">
+                SL ({tradingIdea.stopLossPct}%)
+              </div>
+              <div className="font-num mt-0.5 text-xs font-bold text-rose-400">
+                {formatPlainPrice(tradingIdea.stopLoss, currency)}
+              </div>
             </div>
-          </div>
-          <div className="text-right">
-            <div className="text-label">Risk : Reward</div>
-            <div
-              className={`font-num mt-0.5 text-xs font-bold ${
-                rrRatio !== null && rrRatio >= 1.5
-                  ? "text-emerald-400"
-                  : "text-slate-300"
-              }`}
-            >
-              {rrRatio !== null ? `1 : ${rrRatio}` : "—"}
+            <div>
+              <div className="text-label text-emerald-300">
+                TP1 (+{tradingIdea.tp1Pct}%)
+              </div>
+              <div className="font-num mt-0.5 text-xs font-bold text-emerald-400">
+                {formatPlainPrice(tradingIdea.tp1, currency)}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-label text-teal-300">
+                TP2 (+{tradingIdea.tp2Pct}%)
+              </div>
+              <div className="font-num mt-0.5 text-xs font-bold text-teal-300">
+                {formatPlainPrice(tradingIdea.tp2, currency)}
+              </div>
             </div>
           </div>
         </div>

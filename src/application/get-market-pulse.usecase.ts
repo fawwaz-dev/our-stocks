@@ -1,4 +1,5 @@
 import type { IBrokerDataPort } from "@/core/ports/broker-data.port";
+import type { IFundamentalDataPort } from "@/core/ports/fundamental-data.port";
 import type { IMarketDataPort } from "@/core/ports/market-data.port";
 import type {
   IMarketNewsPort,
@@ -15,7 +16,13 @@ import type {
   RrgConclusion,
   RrgEntityLine,
 } from "@/core/types/technical";
+import type { TradingIdeaPlan } from "@/core/types/trading-idea";
 import { analyzeBrokerFlow } from "@/core/engines/broker-flow";
+import { detectDivergences } from "@/core/engines/divergence";
+import { analyzeElliottWave } from "@/core/engines/elliott-wave";
+import { analyzeFairValueGaps } from "@/core/engines/fvg";
+import { analyzeFundamentals } from "@/core/engines/fundamental";
+import { analyzeHarmonicPatterns } from "@/core/engines/harmonic";
 import { computeAllIndicators } from "@/core/engines/indicators";
 import { analyzeMarketPhase } from "@/core/engines/market-phase";
 import {
@@ -23,6 +30,9 @@ import {
   computeRrgEntityLine,
   summarizeRrgConclusion,
 } from "@/core/engines/rrg";
+import { backtestHistoricalSignals } from "@/core/engines/signal-backtest";
+import { generateTradingIdea } from "@/core/engines/trading-idea";
+import { analyzeVpvr } from "@/core/engines/vpvr";
 import { IDX_SECTORS } from "@/infrastructure/market/idx-directory";
 import { US_SECTORS } from "@/infrastructure/market/us-directory";
 
@@ -57,6 +67,7 @@ export interface MarketPulseDTO {
   };
   readonly sectorConclusion: RrgConclusion;
   readonly topSectors: readonly RrgEntityLine[];
+  readonly topTradingIdeas: readonly TradingIdeaPlan[];
   readonly spotlightStocks: readonly {
     readonly ticker: string;
     readonly name: string;
@@ -78,7 +89,8 @@ export class GetMarketPulseUseCase {
   constructor(
     private readonly marketPort: IMarketDataPort,
     private readonly brokerPort: IBrokerDataPort,
-    private readonly newsPort: IMarketNewsPort
+    private readonly newsPort: IMarketNewsPort,
+    private readonly fundamentalPort?: IFundamentalDataPort
   ) {}
 
   async execute(
@@ -135,6 +147,8 @@ export class GetMarketPulseUseCase {
 
     const bySectorName = new Map<string, (typeof stockDatasets)[number]["candles"][]>();
     const spotlights: MarketPulseDTO["spotlightStocks"][number][] = [];
+    const ideaCandidates: TradingIdeaPlan[] = [];
+    const brokers = this.brokerPort.listBrokers(region);
 
     await Promise.all(
       stocks.map(async (prof, idx) => {
@@ -177,7 +191,7 @@ export class GetMarketPulseUseCase {
         const flow = analyzeBrokerFlow(
           candles,
           brokerRaw.activities,
-          this.brokerPort.listBrokers(region),
+          brokers,
           preset.defaultBrokerPeriod,
           prof.lotSize
         );
@@ -191,6 +205,62 @@ export class GetMarketPulseUseCase {
           prev.close > 0
             ? Number((((last.close - prev.close) / prev.close) * 100).toFixed(2))
             : 0;
+
+        const wave = analyzeElliottWave(
+          candles,
+          ind.atr14Aligned,
+          preset.waveSensitivityMultiplier
+        );
+        const divs = detectDivergences(
+          candles,
+          ind.rsi14Aligned,
+          ind.macdLineAligned,
+          ind.macdHistAligned,
+          ind.atr14Aligned,
+          ind.sma50Aligned
+        );
+        const fvg = analyzeFairValueGaps(candles, ind.atr14Aligned);
+        const harmonic = analyzeHarmonicPatterns(
+          candles,
+          ind.atr14Aligned,
+          preset.waveSensitivityMultiplier
+        );
+        const vpvr = analyzeVpvr(candles, 24, prof.lotSize);
+        const fundamentals = this.fundamentalPort
+          ? analyzeFundamentals(
+              prof,
+              last.close,
+              await this.fundamentalPort.getFundamentalSnapshot(prof, last.close)
+            )
+          : undefined;
+        const signalAttribution = backtestHistoricalSignals({
+          ticker: prof.ticker,
+          candles,
+          aligned: ind,
+          horizon,
+          brokerActivities: brokerRaw.activities,
+          brokers,
+          lotSize: prof.lotSize,
+        });
+
+        ideaCandidates.push(
+          generateTradingIdea({
+            profile: prof,
+            horizon,
+            currentPrice: last.close,
+            indicators: ind.snapshot,
+            marketPhase: phase,
+            elliottWave: wave,
+            divergences: divs,
+            fvg,
+            harmonic,
+            vpvr,
+            rrg,
+            brokerFlow: flow,
+            fundamentals,
+            signalAttribution,
+          })
+        );
 
         spotlights.push({
           ticker: prof.ticker,
@@ -230,6 +300,15 @@ export class GetMarketPulseUseCase {
     const sectorConclusion = summarizeRrgConclusion(sectorLines, "Sektor");
 
     spotlights.sort((a, b) => b.bandarScore - a.bandarScore);
+
+    const actionableIdeas = ideaCandidates
+      .filter((i) => i.status === "ACTIONABLE_BUY")
+      .sort((a, b) => b.convictionScore - a.convictionScore || b.rrTp1 - a.rrTp1);
+    const topTradingIdeas = (
+      actionableIdeas.length >= 3
+        ? actionableIdeas
+        : [...ideaCandidates].sort((a, b) => b.convictionScore - a.convictionScore)
+    ).slice(0, 3);
 
     const breadthPct = Math.round(
       (bullishPhaseCount / Math.max(1, stocks.length)) * 100
@@ -297,6 +376,7 @@ export class GetMarketPulseUseCase {
       },
       sectorConclusion,
       topSectors: sectorLines.slice(0, 6),
+      topTradingIdeas,
       spotlightStocks: spotlights.slice(0, 6),
       newsFeedSource: newsResult.feedSource,
       news: newsResult.items,

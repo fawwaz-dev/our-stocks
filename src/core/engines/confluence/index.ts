@@ -10,6 +10,7 @@ import type {
   FvgAnalysis,
   HarmonicAnalysis,
   MarketPhaseAnalysis,
+  StochRsiPoint,
 } from "@/core/types/technical";
 
 /**
@@ -22,6 +23,7 @@ export function computeConfluenceVerdict(params: {
   readonly marketPhase: MarketPhaseAnalysis;
   readonly elliottWave: ElliottWaveAnalysis;
   readonly divergences: readonly DivergenceSignal[];
+  readonly stochRsi?: readonly StochRsiPoint[];
   readonly fvg?: FvgAnalysis;
   readonly harmonic?: HarmonicAnalysis;
   readonly frequency?: FrequencyAnalysis;
@@ -34,6 +36,7 @@ export function computeConfluenceVerdict(params: {
     marketPhase,
     elliottWave,
     divergences,
+    stochRsi,
     fvg,
     harmonic,
     frequency,
@@ -236,7 +239,28 @@ export function computeConfluenceVerdict(params: {
     }
   }
 
-  // 6. Kontribusi Mikrostruktur Frekuensi & Lot/Tx
+  // 6. Kontribusi Siklus Cepat Stochastic RSI Chande & Kroll (14,14,3,3)
+  if (stochRsi && stochRsi.length >= 2) {
+    const currS = stochRsi[stochRsi.length - 1];
+    const prevS = stochRsi[stochRsi.length - 2];
+    if (currS.k > currS.d && Math.min(currS.k, prevS.k) <= 28) {
+      score = Math.min(96, score + 5);
+      pillars.push({
+        name: "StochRSI",
+        value: `StochRSI Bull (${Math.round(currS.k)}/${Math.round(currS.d)})`,
+        tone: "POSITIVE",
+      });
+    } else if (currS.k < currS.d && Math.max(currS.k, prevS.k) >= 82) {
+      score = Math.max(8, score - 5);
+      pillars.push({
+        name: "StochRSI",
+        value: `StochRSI OB (${Math.round(currS.k)}/${Math.round(currS.d)})`,
+        tone: "NEGATIVE",
+      });
+    }
+  }
+
+  // 7. Kontribusi Mikrostruktur Frekuensi & Lot/Tx
   if (frequency) {
     if (frequency.footprint === "BANDAR_SPLIT_SPIKE") {
       score = Math.min(96, score + 5);

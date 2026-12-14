@@ -164,6 +164,7 @@ function StockDetailContent({ ticker }: { readonly ticker: string }) {
           frequency={analysis.frequency}
           vpvr={analysis.vpvr}
           marketPhase={analysis.marketPhase}
+          tradingIdea={analysis.tradingIdea}
         />
 
         <TechnicalAnalysisPanel

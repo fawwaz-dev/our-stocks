@@ -144,6 +144,14 @@ export function TechnicalAnalysisPanel({
     indicators.rsiSma14.length > 0
       ? indicators.rsiSma14[indicators.rsiSma14.length - 1].value
       : null;
+  const latestStoch =
+    indicators.stochRsi.length > 0
+      ? indicators.stochRsi[indicators.stochRsi.length - 1]
+      : null;
+  const prevStoch =
+    indicators.stochRsi.length > 1
+      ? indicators.stochRsi[indicators.stochRsi.length - 2]
+      : latestStoch;
   const latestSma20 =
     indicators.sma20.length > 0
       ? indicators.sma20[indicators.sma20.length - 1].value
@@ -175,11 +183,11 @@ export function TechnicalAnalysisPanel({
 
   return (
     <aside className="flex flex-col gap-[13px]">
-      {/* Kartu Telemetri Utama: RSI (14) & MA Volume (20) + Timeframe Aktif */}
+      {/* Kartu Telemetri Utama: RSI (14), StochRSI (14,14,3,3) & MA Volume (20) */}
       <div className="ui-card p-[21px]">
         <CardSectionHeader
           label={`Momentum & Volume • ${CANDLE_INTERVAL_META[interval].fullLabel}`}
-          title="RSI (14) & MA Volume (20)"
+          title="RSI, StochRSI & MA Volume"
           right={
             <ToneBadge tone={rsiState.tone} mono>
               RSI {latestRsi.toFixed(1)} • {rsiState.label}
@@ -207,7 +215,6 @@ export function TechnicalAnalysisPanel({
           </div>
 
           <div className="relative mt-2 h-1.5 w-full rounded-full bg-white/[0.07]">
-            {/* Zona normal 30 - 70 */}
             <div
               className="absolute top-0 h-1.5 bg-sky-500/20"
               style={{ left: "30%", width: "40%" }}
@@ -217,6 +224,66 @@ export function TechnicalAnalysisPanel({
               style={{ left: `${rsiClampedPct}%` }}
             />
           </div>
+
+          {/* Baris Stochastic RSI Chande & Kroll (14, 14, 3, 3) */}
+          {latestStoch !== null && (
+            <div className="mt-2.5 border-t border-white/[0.05] pt-2.5">
+              <div className="font-num flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                <span className="text-slate-400">
+                  StochRSI{" "}
+                  <strong className="text-sky-300">
+                    %K {latestStoch.k.toFixed(1)}
+                  </strong>{" "}
+                  /{" "}
+                  <strong className="text-amber-300">
+                    %D {latestStoch.d.toFixed(1)}
+                  </strong>
+                </span>
+                <span
+                  className={`font-semibold ${
+                    latestStoch.k > latestStoch.d &&
+                    Math.min(latestStoch.k, prevStoch?.k ?? latestStoch.k) <= 28
+                      ? "text-emerald-400"
+                      : latestStoch.k < latestStoch.d &&
+                          Math.max(latestStoch.k, prevStoch?.k ?? latestStoch.k) >= 80
+                        ? "text-rose-400"
+                        : latestStoch.k >= 80
+                          ? "text-amber-300"
+                          : latestStoch.k <= 20
+                            ? "text-emerald-300"
+                            : "text-slate-400"
+                  }`}
+                >
+                  {latestStoch.k > latestStoch.d &&
+                  Math.min(latestStoch.k, prevStoch?.k ?? latestStoch.k) <= 28
+                    ? "Bullish Cross (OS)"
+                    : latestStoch.k < latestStoch.d &&
+                        Math.max(latestStoch.k, prevStoch?.k ?? latestStoch.k) >= 80
+                      ? "Bearish Cross (OB)"
+                      : latestStoch.k >= 80
+                        ? "Overbought (≥80)"
+                        : latestStoch.k <= 20
+                          ? "Oversold (≤20)"
+                          : latestStoch.k >= latestStoch.d
+                            ? "%K > %D (Naik)"
+                            : "%K < %D (Melambat)"}
+                </span>
+              </div>
+
+              <div className="relative mt-1.5 h-1.5 w-full rounded-full bg-white/[0.07]">
+                <div
+                  className="absolute top-0 h-1.5 bg-cyan-500/15"
+                  style={{ left: "20%", width: "60%" }}
+                />
+                <span
+                  className="absolute -top-1 h-3.5 w-1 -translate-x-1/2 rounded-full bg-cyan-300"
+                  style={{
+                    left: `${Math.max(2, Math.min(98, Math.round(latestStoch.k)))}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Grid Volume vs MA Volume (20) */}

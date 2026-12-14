@@ -2,6 +2,7 @@ import type { Candle } from "@/core/types/market";
 import type {
   IndicatorSnapshot,
   MacdPoint,
+  StochRsiPoint,
   SwingPivot,
   TimeValuePoint,
 } from "@/core/types/technical";
@@ -13,6 +14,8 @@ export interface AlignedIndicators {
   readonly sma150Aligned: readonly (number | null)[];
   readonly sma200Aligned: readonly (number | null)[];
   readonly rsi14Aligned: readonly (number | null)[];
+  readonly stochRsiKAligned: readonly (number | null)[];
+  readonly stochRsiDAligned: readonly (number | null)[];
   readonly atr14Aligned: readonly (number | null)[];
   readonly macdHistAligned: readonly (number | null)[];
   readonly macdLineAligned: readonly (number | null)[];
@@ -188,6 +191,68 @@ export function computeAllIndicators(candles: readonly Candle[]): AlignedIndicat
     }
   }
 
+  // Stochastic RSI (Tushar Chande & Stanley Kroll, 1994 — The New Technical Trader):
+  // Parameter Standar Institusional (14, 14, 3, 3):
+  // 1. Raw StochRSI_t = 100 * (RSI_t - Lowest(RSI, 14)) / (Highest(RSI, 14) - Lowest(RSI, 14))
+  //    (Apabila rentang Highest - Lowest == 0, ditetapkan netral = 50.0 untuk mencegah pembagian nol)
+  // 2. %K = SMA(Raw StochRSI, 3)
+  // 3. %D = SMA(%K, 3)
+  const stochLookback = 14;
+  const rawStochCompact: number[] = [];
+  const rawStochCandleIndices: number[] = [];
+
+  for (let j = stochLookback - 1; j < validRsiValues.length; j++) {
+    let minR = validRsiValues[j - stochLookback + 1];
+    let maxR = minR;
+    for (let w = j - stochLookback + 2; w <= j; w++) {
+      const rv = validRsiValues[w];
+      if (rv < minR) minR = rv;
+      if (rv > maxR) maxR = rv;
+    }
+    const denom = maxR - minR;
+    const rawVal =
+      denom <= 1e-9 ? 50.0 : ((validRsiValues[j] - minR) / denom) * 100;
+    rawStochCompact.push(rawVal);
+    rawStochCandleIndices.push(validRsiIndices[j]);
+  }
+
+  const kCompact = computeSMAAligned(rawStochCompact, 3);
+  const validKValues: number[] = [];
+  const validKCandleIndices: number[] = [];
+  const stochRsiKAligned: (number | null)[] = new Array(candles.length).fill(
+    null
+  );
+
+  for (let j = 0; j < kCompact.length; j++) {
+    const kv = kCompact[j];
+    if (kv !== null) {
+      const cIdx = rawStochCandleIndices[j];
+      stochRsiKAligned[cIdx] = kv;
+      validKValues.push(kv);
+      validKCandleIndices.push(cIdx);
+    }
+  }
+
+  const dCompact = computeSMAAligned(validKValues, 3);
+  const stochRsiDAligned: (number | null)[] = new Array(candles.length).fill(
+    null
+  );
+  const stochRsiPoints: StochRsiPoint[] = [];
+
+  for (let j = 0; j < dCompact.length; j++) {
+    const dv = dCompact[j];
+    if (dv !== null) {
+      const cIdx = validKCandleIndices[j];
+      const kv = validKValues[j];
+      stochRsiDAligned[cIdx] = dv;
+      stochRsiPoints.push({
+        time: candles[cIdx].time,
+        k: Number(kv.toFixed(2)),
+        d: Number(dv.toFixed(2)),
+      });
+    }
+  }
+
   // MACD Standar Gerald Appel (12, 26, 9) dalam presisi penuh sebelum serialisasi
   const ema12 = computeEMAAligned(closes, 12);
   const ema26 = computeEMAAligned(closes, 26);
@@ -234,6 +299,7 @@ export function computeAllIndicators(candles: readonly Candle[]): AlignedIndicat
       volumeSma20: toPoints(candles, volumeSma20Aligned, 0),
       rsi14: toPoints(candles, rsi14Aligned, 2),
       rsiSma14: toPoints(candles, rsiSma14Aligned, 2),
+      stochRsi: stochRsiPoints,
       atr14: toPoints(candles, atr14Aligned, 2),
       macd: macdPoints,
     },
@@ -242,6 +308,8 @@ export function computeAllIndicators(candles: readonly Candle[]): AlignedIndicat
     sma150Aligned,
     sma200Aligned,
     rsi14Aligned,
+    stochRsiKAligned,
+    stochRsiDAligned,
     atr14Aligned,
     macdHistAligned,
     macdLineAligned,

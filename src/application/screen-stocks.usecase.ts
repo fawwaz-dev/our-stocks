@@ -58,6 +58,9 @@ export interface ScreenerRowDTO {
   readonly close: number;
   readonly changePercent: number;
   readonly rsi14: number | null;
+  readonly stochRsiK: number | null;
+  readonly stochRsiD: number | null;
+  readonly stochRsiBullCross: boolean;
   readonly volumeVsMaRatio: number;
 
   // Teknikal & Rotasi
@@ -216,6 +219,16 @@ export class ScreenStocksUseCase {
         }`
       : null;
 
+    const stochArr = aligned.snapshot.stochRsi;
+    const latestStoch =
+      stochArr.length > 0 ? stochArr[stochArr.length - 1] : null;
+    const prevStoch =
+      stochArr.length > 1 ? stochArr[stochArr.length - 2] : latestStoch;
+    const stochRsiBullCross =
+      latestStoch !== null &&
+      latestStoch.k > latestStoch.d &&
+      Math.min(latestStoch.k, prevStoch?.k ?? latestStoch.k) <= 32;
+
     // Skor Konfluensi Total Multi-Faktor (Teknikal 35% + Bandar Flow 35% + Fundamental Quant 30%)
     const techScore =
       (phase.phase === "MARKUP"
@@ -229,7 +242,8 @@ export class ScreenStocksUseCase {
         ? 10
         : rrg?.currentQuadrant === "IMPROVING"
           ? 6
-          : -4);
+          : -4) +
+      (stochRsiBullCross ? 6 : 0);
     const flowNorm = Math.max(10, Math.min(96, 50 + flow.bandarScore * 0.55));
     const totalConfluenceScore = Math.round(
       Math.max(
@@ -256,6 +270,9 @@ export class ScreenStocksUseCase {
       rsi14: aligned.rsi14Aligned[candles.length - 1]
         ? Number((aligned.rsi14Aligned[candles.length - 1] as number).toFixed(1))
         : null,
+      stochRsiK: latestStoch ? Number(latestStoch.k.toFixed(1)) : null,
+      stochRsiD: latestStoch ? Number(latestStoch.d.toFixed(1)) : null,
+      stochRsiBullCross,
       volumeVsMaRatio,
       phase: phase.phase,
       rrgQuadrant: rrg?.currentQuadrant ?? null,

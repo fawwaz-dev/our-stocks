@@ -36,6 +36,7 @@ type StrategyPreset =
   | "HIGH_DIVIDEND"
   | "BANDAR_ACCUM"
   | "RRG_LEADING"
+  | "STOCH_RSI_CROSS"
   | "TECHNICAL_SETUP";
 
 type SortKey =
@@ -146,6 +147,8 @@ export function StockScreenerView({
           return (
             r.rrgQuadrant === "LEADING" || r.rrgQuadrant === "IMPROVING"
           );
+        case "STOCH_RSI_CROSS":
+          return r.stochRsiBullCross === true;
         case "TECHNICAL_SETUP":
           return (
             r.harmonicPattern !== null ||
@@ -352,6 +355,7 @@ export function StockScreenerView({
           { id: "HIGH_DIVIDEND", label: "High Dividend" },
           { id: "BANDAR_ACCUM", label: "Inst Flow +" },
           { id: "RRG_LEADING", label: "RRG Leading" },
+          { id: "STOCH_RSI_CROSS", label: "StochRSI Bull Cross" },
           { id: "TECHNICAL_SETUP", label: "Div / Harmonik / FVG" },
         ].map((btn) => (
           <button
@@ -579,6 +583,11 @@ export function StockScreenerView({
                         {row.latestDivergence && (
                           <span className="font-semibold text-sky-400">
                             • {row.latestDivergence.includes("BULL") ? "Bull Div" : "Bear Div"}
+                          </span>
+                        )}
+                        {row.stochRsiBullCross && (
+                          <span className="font-semibold text-emerald-400">
+                            • Stoch %K&gt;%D
                           </span>
                         )}
                       </div>

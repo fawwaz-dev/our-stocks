@@ -26,6 +26,7 @@ import type {
   RrgEntityLine,
   VpvrAnalysis,
 } from "@/core/types/technical";
+import type { TradingIdeaPlan } from "@/core/types/trading-idea";
 import { analyzeBrokerFlow } from "@/core/engines/broker-flow";
 import { computeConfluenceVerdict } from "@/core/engines/confluence";
 import { detectDivergences } from "@/core/engines/divergence";
@@ -38,6 +39,7 @@ import { computeAllIndicators } from "@/core/engines/indicators";
 import { analyzeMarketPhase } from "@/core/engines/market-phase";
 import { computeRrgEntityLine } from "@/core/engines/rrg";
 import { backtestHistoricalSignals } from "@/core/engines/signal-backtest";
+import { generateTradingIdea } from "@/core/engines/trading-idea";
 import { analyzeVpvr } from "@/core/engines/vpvr";
 
 export interface StockCompleteAnalysisDTO {
@@ -74,6 +76,7 @@ export interface StockCompleteAnalysisDTO {
   readonly vpvr: VpvrAnalysis;
   readonly fundamentals: FundamentalAnalysis;
   readonly signalAttribution: StockHistoricalSignalAttribution;
+  readonly tradingIdea: TradingIdeaPlan;
   readonly stockRrg: RrgEntityLine | null;
   readonly brokerFlow: BrokerFlowAnalysis;
 }
@@ -224,11 +227,29 @@ export class AnalyzeStockUseCase {
       lotSize: profile.lotSize,
     });
 
+    const tradingIdea = generateTradingIdea({
+      profile,
+      horizon: horizonKey,
+      currentPrice: last.close,
+      indicators: alignedIndicators.snapshot,
+      marketPhase,
+      elliottWave,
+      divergences,
+      fvg,
+      harmonic,
+      vpvr,
+      rrg: stockRrg,
+      brokerFlow,
+      fundamentals,
+      signalAttribution,
+    });
+
     const confluence = computeConfluenceVerdict({
       close: last.close,
       marketPhase,
       elliottWave,
       divergences,
+      stochRsi: alignedIndicators.snapshot.stochRsi,
       fvg,
       harmonic,
       frequency,
@@ -271,6 +292,7 @@ export class AnalyzeStockUseCase {
       vpvr,
       fundamentals,
       signalAttribution,
+      tradingIdea,
       stockRrg,
       brokerFlow,
     };

@@ -17,6 +17,10 @@ import {
   summarizeRrgConclusion,
 } from "./rrg";
 import { backtestHistoricalSignals } from "./signal-backtest";
+import {
+  generateTradingIdea,
+  quantizeOrderBookPrice,
+} from "./trading-idea";
 import { analyzeVpvr } from "./vpvr";
 import { IDX_BROKERS } from "@/infrastructure/broker/idx-broker-directory";
 import { US_INSTITUTIONAL_DESKS } from "@/infrastructure/broker/us-desk-directory";
@@ -822,5 +826,129 @@ describe("Pure Domain Quant & Broker Engines (Low Coupling, High Cohesion)", () 
       );
       expect(smp.forwardReturnPct).toBe(expectedRet);
     }
+  });
+
+  it("menyusun rencana Trading Idea (Entry, SL, TP1, TP2 & R:R) sesuai fraksi harga bursa tanpa pelanggaran urutan level", async () => {
+    // 1. Uji fraksi harga resmi BEI (Rp 1, Rp 2, Rp 5, Rp 10, Rp 25) dan sen USD ($0.01)
+    expect(quantizeOrderBookPrice(143.7, "IDX", "IDR")).toBe(144);
+    expect(quantizeOrderBookPrice(345, "IDX", "IDR")).toBe(346);
+    expect(quantizeOrderBookPrice(1463, "IDX", "IDR")).toBe(1465);
+    expect(quantizeOrderBookPrice(3486, "IDX", "IDR")).toBe(3490);
+    expect(quantizeOrderBookPrice(9662, "IDX", "IDR")).toBe(9650);
+    expect(quantizeOrderBookPrice(142.857, "US", "USD")).toBe(142.86);
+
+    // 2. Uji invarian urutan level (SL < EntryLow <= EntryMid <= EntryHigh < TP1 < TP2) & R:R >= 1.5
+    const fundAdapter = new CalibratedFundamentalAdapter();
+    for (const sample of [
+      { ticker: "BBCA", region: "IDX" as const },
+      { ticker: "ADRO", region: "IDX" as const },
+      { ticker: "GOTO", region: "IDX" as const },
+      { ticker: "NVDA", region: "US" as const },
+      { ticker: "MSFT", region: "US" as const },
+    ]) {
+      const prof = resolveGlobalStockProfile(sample.ticker, sample.region);
+      const ds = buildSyntheticIdxDataset(sample.ticker, "1Y", sample.region);
+      const aligned = computeAllIndicators(ds.candles);
+      const phase = analyzeMarketPhase(ds.candles, aligned);
+      const wave = analyzeElliottWave(ds.candles, aligned.atr14Aligned);
+      const divs = detectDivergences(
+        ds.candles,
+        aligned.rsi14Aligned,
+        aligned.macdLineAligned,
+        aligned.macdHistAligned,
+        aligned.atr14Aligned,
+        aligned.sma50Aligned
+      );
+      const fvg = analyzeFairValueGaps(ds.candles, aligned.atr14Aligned);
+      const harmonic = analyzeHarmonicPatterns(ds.candles, aligned.atr14Aligned);
+      const vpvr = analyzeVpvr(ds.candles, 24, prof.lotSize);
+      const flow = analyzeBrokerFlow(
+        ds.candles,
+        [],
+        sample.region === "US" ? US_INSTITUTIONAL_DESKS : IDX_BROKERS,
+        "1M",
+        prof.lotSize
+      );
+      const close = ds.candles[ds.candles.length - 1].close;
+      const rawFund = await fundAdapter.getFundamentalSnapshot(prof, close);
+      const fundamentals = analyzeFundamentals(prof, close, rawFund);
+
+      const plan = generateTradingIdea({
+        profile: prof,
+        horizon: "MEDIUM_SWING",
+        currentPrice: close,
+        indicators: aligned.snapshot,
+        marketPhase: phase,
+        elliottWave: wave,
+        divergences: divs,
+        fvg,
+        harmonic,
+        vpvr,
+        brokerFlow: flow,
+        fundamentals,
+      });
+
+      expect(plan.stopLoss).toBeLessThan(plan.entryLow);
+      expect(plan.entryLow).toBeLessThanOrEqual(plan.entryMid);
+      expect(plan.entryMid).toBeLessThanOrEqual(plan.entryHigh);
+      expect(plan.tp1).toBeGreaterThan(plan.entryHigh);
+      expect(plan.tp2).toBeGreaterThan(plan.tp1);
+      expect(plan.stopLossPct).toBeLessThan(0);
+      expect(plan.tp1Pct).toBeGreaterThan(0);
+      expect(plan.tp2Pct).toBeGreaterThan(plan.tp1Pct);
+      expect(plan.rrTp1).toBeGreaterThanOrEqual(1.5);
+      expect(plan.rrTp2).toBeGreaterThan(plan.rrTp1);
+      expect(plan.suggestedAllocationPct).toBeGreaterThanOrEqual(4);
+      expect(plan.suggestedAllocationPct).toBeLessThanOrEqual(25);
+    }
+  });
+
+  it("menghitung Stochastic RSI Chande & Kroll (14, 14, 3, 3) secara presisi dalam rentang [0, 100] dan aman dari pembagian nol", () => {
+    const ds = buildSyntheticIdxDataset("BBCA", "6M", "IDX");
+    const aligned = computeAllIndicators(ds.candles);
+
+    // Panjang eksak: N candle -> RSI(14) = N - 14 -> Raw Stoch(14) = N - 27 -> %K SMA(3) = N - 29 -> %D SMA(3) = N - 31
+    expect(aligned.snapshot.stochRsi.length).toBe(ds.candles.length - 31);
+    for (const pt of aligned.snapshot.stochRsi) {
+      expect(Number.isFinite(pt.k)).toBe(true);
+      expect(Number.isFinite(pt.d)).toBe(true);
+      expect(pt.k).toBeGreaterThanOrEqual(0);
+      expect(pt.k).toBeLessThanOrEqual(100);
+      expect(pt.d).toBeGreaterThanOrEqual(0);
+      expect(pt.d).toBeLessThanOrEqual(100);
+    }
+
+    // Uji seri harga datar sempurna (Highest RSI - Lowest RSI == 0) wajib bebas NaN dan bernilai netral 50
+    const flatCandles: Candle[] = Array.from({ length: 45 }, (_, i) => ({
+      time: makeDate(i),
+      open: 1000,
+      high: 1005,
+      low: 995,
+      close: 1000,
+      volume: 5_000_000,
+    }));
+    const flatInd = computeAllIndicators(flatCandles);
+    expect(flatInd.snapshot.stochRsi.length).toBe(45 - 31);
+    for (const pt of flatInd.snapshot.stochRsi) {
+      expect(pt.k).toBe(50);
+      expect(pt.d).toBe(50);
+    }
+
+    // Uji integrasi parameter StochRSI Bullish Cross pada Confluence Verdict
+    const phase = analyzeMarketPhase(ds.candles, aligned);
+    const wave = analyzeElliottWave(ds.candles, aligned.atr14Aligned);
+    const flow = analyzeBrokerFlow(ds.candles, [], IDX_BROKERS, "1M", 100);
+    const verdict = computeConfluenceVerdict({
+      close: ds.candles[ds.candles.length - 1].close,
+      marketPhase: phase,
+      elliottWave: wave,
+      divergences: [],
+      stochRsi: [
+        { time: "2026-01-01", k: 18, d: 21 },
+        { time: "2026-01-02", k: 27, d: 22 },
+      ],
+      brokerFlow: flow,
+    });
+    expect(verdict.pillars.some((p) => p.name === "StochRSI")).toBe(true);
   });
 });

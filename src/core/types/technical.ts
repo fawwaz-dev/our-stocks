@@ -15,6 +15,14 @@ export interface MacdPoint {
   readonly histogram: number;
 }
 
+export interface StochRsiPoint {
+  readonly time: string;
+  /** Fast Smoothed StochRSI %K (SMA-3 dari Raw StochRSI-14, skala 0 - 100) */
+  readonly k: number;
+  /** Signal Line %D (SMA-3 dari %K, skala 0 - 100) */
+  readonly d: number;
+}
+
 export interface IndicatorSnapshot {
   readonly sma20: readonly TimeValuePoint[];
   readonly sma50: readonly TimeValuePoint[];
@@ -24,6 +32,7 @@ export interface IndicatorSnapshot {
   readonly volumeSma20: readonly TimeValuePoint[];
   readonly rsi14: readonly TimeValuePoint[];
   readonly rsiSma14: readonly TimeValuePoint[];
+  readonly stochRsi: readonly StochRsiPoint[];
   readonly atr14: readonly TimeValuePoint[];
   readonly macd: readonly MacdPoint[];
 }

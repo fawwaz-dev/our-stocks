@@ -37,6 +37,7 @@ import type {
   MarketPhaseAnalysis,
   VpvrAnalysis,
 } from "@/core/types/technical";
+import type { TradingIdeaPlan } from "@/core/types/trading-idea";
 import { DrawingToolbar } from "./drawing/DrawingToolbar";
 import { renderAllDrawings } from "./drawing/drawing.renderer";
 import {
@@ -69,6 +70,7 @@ interface StockTechnicalChartProps {
   readonly frequency: FrequencyAnalysis;
   readonly vpvr: VpvrAnalysis;
   readonly marketPhase: MarketPhaseAnalysis;
+  readonly tradingIdea?: TradingIdeaPlan;
 }
 
 const CHART_FONT =
@@ -102,6 +104,7 @@ export function StockTechnicalChart({
   frequency,
   vpvr,
   marketPhase,
+  tradingIdea,
 }: StockTechnicalChartProps) {
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const vpvrCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -112,17 +115,19 @@ export function StockTechnicalChart({
   const pane0HeightRef = useRef<number>(400);
   const canvasWidthRef = useRef<number>(600);
 
-  // Toggles Overlay Algoritmik
-  const [showVpvr, setShowVpvr] = useState(true);
+  // Toggles Overlay Algoritmik: Default hanya indikator inti yang aktif agar chart bersih (sisanya dapat diaktifkan sesuai kebutuhan)
+  const [showTradePlan, setShowTradePlan] = useState(true);
   const [showMA, setShowMA] = useState(true);
-  const [showWave, setShowWave] = useState(true);
-  const [showHarmonic, setShowHarmonic] = useState(true);
-  const [showFvg, setShowFvg] = useState(true);
-  const [showDivergence, setShowDivergence] = useState(true);
+  const [showVpvr, setShowVpvr] = useState(false);
+  const [showWave, setShowWave] = useState(false);
+  const [showHarmonic, setShowHarmonic] = useState(false);
+  const [showFvg, setShowFvg] = useState(false);
+  const [showDivergence, setShowDivergence] = useState(false);
   const [showSR, setShowSR] = useState(false);
 
-  const [showFreqPane, setShowFreqPane] = useState(true);
   const [showRsiPane, setShowRsiPane] = useState(true);
+  const [showStochRsiPane, setShowStochRsiPane] = useState(false);
+  const [showFreqPane, setShowFreqPane] = useState(false);
 
   // State Interactive Manual Drawing Suite
   const [activeTool, setActiveTool] = useState<DrawingToolType>("CURSOR");
@@ -225,9 +230,18 @@ export function StockTechnicalChart({
     if (!container || candles.length === 0) return;
 
     const isIntraday = interval === "1H" || interval === "4H";
-    const activeSubPanes = (showFreqPane ? 1 : 0) + (showRsiPane ? 1 : 0);
+    const activeSubPanes =
+      (showFreqPane ? 1 : 0) +
+      (showRsiPane ? 1 : 0) +
+      (showStochRsiPane ? 1 : 0);
     const totalHeight =
-      activeSubPanes === 2 ? 660 : activeSubPanes === 1 ? 545 : 430;
+      activeSubPanes === 3
+        ? 760
+        : activeSubPanes === 2
+          ? 650
+          : activeSubPanes === 1
+            ? 540
+            : 430;
 
     const chart = createChart(container, {
       width: container.clientWidth,
@@ -389,6 +403,41 @@ export function StockTechnicalChart({
           value: p.value,
         }))
       );
+    }
+
+    if (showTradePlan && tradingIdea) {
+      candleSeries.createPriceLine({
+        price: tradingIdea.tp2,
+        color: "rgba(45, 212, 191, 0.85)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: `TP2 (+${tradingIdea.tp2Pct}%)`,
+      });
+      candleSeries.createPriceLine({
+        price: tradingIdea.tp1,
+        color: "rgba(16, 185, 129, 0.9)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `TP1 (+${tradingIdea.tp1Pct}%)`,
+      });
+      candleSeries.createPriceLine({
+        price: tradingIdea.entryMid,
+        color: "rgba(56, 189, 248, 0.8)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: "ENTRY",
+      });
+      candleSeries.createPriceLine({
+        price: tradingIdea.stopLoss,
+        color: "rgba(244, 63, 94, 0.92)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: `SL (${tradingIdea.stopLossPct}%)`,
+      });
     }
 
     if (showSR) {
@@ -838,8 +887,76 @@ export function StockTechnicalChart({
       }
     }
 
+    if (showStochRsiPane) {
+      const stochPaneIdx = nextPaneIndex++;
+      const stochKMap = new Map(indicators.stochRsi.map((p) => [p.time, p.k]));
+      const stochDMap = new Map(indicators.stochRsi.map((p) => [p.time, p.d]));
+
+      const stochKSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: "#38bdf8",
+          lineWidth: 2,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          title: "Stoch %K",
+        },
+        stochPaneIdx
+      );
+      stochKSeries.setData(
+        candles.map((c) => {
+          const val = stochKMap.get(c.time);
+          return val !== undefined
+            ? { time: toChartTime(c.time), value: val }
+            : { time: toChartTime(c.time) };
+        })
+      );
+
+      const stochDSeries = chart.addSeries(
+        LineSeries,
+        {
+          color: "#f59e0b",
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          title: "%D",
+        },
+        stochPaneIdx
+      );
+      stochDSeries.setData(
+        candles.map((c) => {
+          const val = stochDMap.get(c.time);
+          return val !== undefined
+            ? { time: toChartTime(c.time), value: val }
+            : { time: toChartTime(c.time) };
+        })
+      );
+
+      stochKSeries.createPriceLine({
+        price: 80,
+        color: "rgba(244, 63, 94, 0.38)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: "80",
+      });
+      stochKSeries.createPriceLine({
+        price: 20,
+        color: "rgba(16, 185, 129, 0.38)",
+        lineWidth: 1,
+        lineStyle: LineStyle.Dotted,
+        axisLabelVisible: true,
+        title: "20",
+      });
+    }
+
     const panes = chart.panes();
-    if (panes.length === 3) {
+    if (panes.length === 4) {
+      panes[0].setStretchFactor(0.52);
+      panes[1].setStretchFactor(0.16);
+      panes[2].setStretchFactor(0.16);
+      panes[3].setStretchFactor(0.16);
+    } else if (panes.length === 3) {
       panes[0].setStretchFactor(0.618);
       panes[1].setStretchFactor(0.191);
       panes[2].setStretchFactor(0.191);
@@ -849,11 +966,13 @@ export function StockTechnicalChart({
     }
 
     pane0HeightRef.current =
-      panes.length === 3
-        ? Math.round(totalHeight * 0.618)
-        : panes.length === 2
-          ? Math.round(totalHeight * 0.72)
-          : totalHeight - 28;
+      panes.length === 4
+        ? Math.round(totalHeight * 0.52)
+        : panes.length === 3
+          ? Math.round(totalHeight * 0.618)
+          : panes.length === 2
+            ? Math.round(totalHeight * 0.72)
+            : totalHeight - 28;
 
     chart.timeScale().fitContent();
 
@@ -960,6 +1079,8 @@ export function StockTechnicalChart({
     frequency,
     vpvr,
     marketPhase,
+    tradingIdea,
+    showTradePlan,
     showVpvr,
     showMA,
     showWave,
@@ -969,6 +1090,7 @@ export function StockTechnicalChart({
     showSR,
     showFreqPane,
     showRsiPane,
+    showStochRsiPane,
   ]);
 
   // Konversi posisi klik/hover mouse ke koordinat pasar (time, price) + Magnet OHLC
@@ -1072,6 +1194,10 @@ export function StockTechnicalChart({
     indicators.rsi14.length > 0
       ? indicators.rsi14[indicators.rsi14.length - 1].value
       : null;
+  const latestStoch =
+    indicators.stochRsi.length > 0
+      ? indicators.stochRsi[indicators.stochRsi.length - 1]
+      : null;
   const latestVolMa20 =
     indicators.volumeSma20.length > 0
       ? Math.round(
@@ -1162,9 +1288,39 @@ export function StockTechnicalChart({
         </div>
       </div>
 
-      {/* Baris 1: Toggle Overlay Algoritmik */}
+      {/* Baris 1: Toggle Overlay Algoritmik (Indikator Penting Aktif Bawaan, Sisanya Opsional) */}
       <div className="mb-2 flex flex-wrap items-center gap-1">
         {[
+          {
+            label: "MA & VolMA",
+            active: showMA,
+            toggle: () => setShowMA((v) => !v),
+            dot: "bg-amber-300",
+          },
+          {
+            label: "Plan SL/TP",
+            active: showTradePlan,
+            toggle: () => setShowTradePlan((v) => !v),
+            dot: "bg-emerald-400",
+          },
+          {
+            label: "Pane RSI",
+            active: showRsiPane,
+            toggle: () => setShowRsiPane((v) => !v),
+            dot: "bg-sky-400",
+          },
+          {
+            label: "Pane StochRSI",
+            active: showStochRsiPane,
+            toggle: () => setShowStochRsiPane((v) => !v),
+            dot: "bg-cyan-300",
+          },
+          {
+            label: "Pane Freq",
+            active: showFreqPane,
+            toggle: () => setShowFreqPane((v) => !v),
+            dot: "bg-amber-400",
+          },
           {
             label: "VPVR",
             active: showVpvr,
@@ -1196,28 +1352,10 @@ export function StockTechnicalChart({
             dot: "bg-emerald-400",
           },
           {
-            label: "MA & VolMA",
-            active: showMA,
-            toggle: () => setShowMA((v) => !v),
-            dot: "bg-amber-300",
-          },
-          {
             label: "S/R",
             active: showSR,
             toggle: () => setShowSR((v) => !v),
             dot: "bg-slate-300",
-          },
-          {
-            label: "Pane Freq",
-            active: showFreqPane,
-            toggle: () => setShowFreqPane((v) => !v),
-            dot: "bg-amber-400",
-          },
-          {
-            label: "Pane RSI",
-            active: showRsiPane,
-            toggle: () => setShowRsiPane((v) => !v),
-            dot: "bg-sky-400",
           },
         ].map((item) => (
           <button
@@ -1325,6 +1463,16 @@ export function StockTechnicalChart({
             <span>
               RSI(14){" "}
               <strong className="text-sky-300">{latestRsi.toFixed(1)}</strong>
+            </span>
+          )}
+          {showStochRsiPane && latestStoch !== null && (
+            <span>
+              StochRSI{" "}
+              <strong className="text-sky-300">{latestStoch.k.toFixed(1)}</strong>
+              {" / "}
+              <strong className="text-amber-300">
+                {latestStoch.d.toFixed(1)}
+              </strong>
             </span>
           )}
         </div>

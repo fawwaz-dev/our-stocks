@@ -176,6 +176,100 @@ export function MarketHomeView({ pulse, loading }: MarketHomeViewProps) {
         </div>
       </section>
 
+      {/* ROW 1.5 — TOP 3 HIGH-CONVICTION TRADING IDEAS (ENTRY, SL, TP1, TP2 & R:R) */}
+      {pulse.topTradingIdeas && pulse.topTradingIdeas.length > 0 && (
+        <section className="ui-card p-[21px]">
+          <CardSectionHeader
+            label="Actionable Quant Setups"
+            title="Top 3 Trading Ideas Berpotensi Tinggi (Lengkap Area Entry, SL & TP)"
+            right={
+              <Link
+                href="/ideas"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:underline"
+              >
+                <span>Semua Trading Ideas & Kalkulator Lot</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            }
+          />
+
+          <div className="mt-3.5 grid grid-cols-1 gap-3 lg:grid-cols-3">
+            {pulse.topTradingIdeas.map((idea) => (
+              <Link
+                key={idea.ticker}
+                href={`/stocks/${idea.ticker}?region=${idea.region}`}
+                className="ui-inset group flex flex-col justify-between p-3.5 transition hover:border-emerald-500/35"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-num text-sm font-extrabold text-white group-hover:text-emerald-400">
+                        {idea.ticker}
+                      </span>
+                      {idea.isSyariah && (
+                        <span className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-400">
+                          {isUs ? "HALAL" : "SYARIAH"}
+                        </span>
+                      )}
+                      <span className="truncate text-[11px] text-slate-400">
+                        {idea.sector}
+                      </span>
+                    </div>
+                    <ToneBadge tone="bull" mono>
+                      1 : {idea.rrTp1} R:R
+                    </ToneBadge>
+                  </div>
+
+                  <div className="mt-1 text-[11px] font-semibold text-sky-300">
+                    {idea.setupLabel}
+                  </div>
+
+                  <div className="font-num mt-2.5 grid grid-cols-3 gap-1.5 text-[11px]">
+                    <div className="rounded bg-white/[0.03] px-2 py-1.5">
+                      <div className="text-[9.5px] uppercase text-slate-500">
+                        Entry
+                      </div>
+                      <div className="font-bold text-white">
+                        {formatPlainPrice(idea.entryMid, idea.currency)}
+                      </div>
+                    </div>
+                    <div className="rounded bg-rose-500/10 px-2 py-1.5">
+                      <div className="text-[9.5px] uppercase text-rose-300">
+                        SL ({idea.stopLossPct}%)
+                      </div>
+                      <div className="font-bold text-rose-400">
+                        {formatPlainPrice(idea.stopLoss, idea.currency)}
+                      </div>
+                    </div>
+                    <div className="rounded bg-emerald-500/10 px-2 py-1.5">
+                      <div className="text-[9.5px] uppercase text-emerald-300">
+                        TP1 (+{idea.tp1Pct}%)
+                      </div>
+                      <div className="font-bold text-emerald-400">
+                        {formatPlainPrice(idea.tp1, idea.currency)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="font-num mt-2.5 flex items-center justify-between border-t border-white/[0.05] pt-2 text-[10.5px] text-slate-400">
+                  <span>
+                    TP2{" "}
+                    <strong className="text-teal-300">
+                      {formatPrice(idea.tp2, idea.currency)}
+                    </strong>{" "}
+                    (+{idea.tp2Pct}%)
+                  </span>
+                  <span className="font-semibold text-emerald-400">
+                    Score {idea.convictionScore}/100 →
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* ROW 2 — GOLDEN RATIO: 61.8% Berita & Katalis Pasar : 38.2% Sorotan Sektor & Emiten */}
       <section className="grid-golden items-start">
         <div className="ui-card p-[21px]">
